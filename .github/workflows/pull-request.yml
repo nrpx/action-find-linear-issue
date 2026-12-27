@@ -6,6 +6,11 @@ env:
 on:
   workflow_dispatch:
   pull_request:
+    paths-ignore:
+      - '.github/CODEOWNERS'
+      - '.github/workflows/pr-ci.yml'
+      - '.github/workflows/pull-request.yml'
+      - 'action.yml'
     branches:
       - main
     types: ["opened", "edited", "reopened", "synchronize"]
@@ -19,7 +24,9 @@ jobs:
       # To use this repository's private action,
       # you must check out the repository
       - name: Checkout action repo
-        uses: actions/checkout@v3
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
 
       - name: Find the Linear Issue
         id: findIssue

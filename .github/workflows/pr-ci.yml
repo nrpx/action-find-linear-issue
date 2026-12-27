@@ -1,0 +1,63 @@
+name: Pull request checks
+
+on:
+  pull_request:
+  merge_group:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: PR lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Lint Actions and validate reviewer coverage
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --max-time 60 \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz -o "$archive"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" .github/workflows/pr-ci.yml
+          test "$(cat .github/CODEOWNERS)" = '* @nrpx'
+      - name: Check the distributable action
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check dist/index.js
+
+  tests:
+    name: PR tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Test the Linear filter with a mock client
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --experimental-strip-types --input-type=module <<'JS'
+          import {readFileSync} from 'node:fs'
+          import {stripTypeScriptTypes} from 'node:module'
+          import assert from 'node:assert/strict'
+          const code = readFileSync('src/getIssues.ts','utf8').replace(/^import .* from "@linear\/sdk";/m, '')
+          const {default: lookup} = await import('data:text/javascript,' + encodeURIComponent(stripTypeScriptTypes(code)))
+          const client = {issues: async ({filter}) => {
+            assert.deepEqual(filter.or, [{and: [{team: {key: {eq: 'TEST'}}}, {number: {eq: 42}}]}])
+            return {nodes: [{id:'result'}]}
+          }}
+          assert.deepEqual(await lookup(client, {teamKey:'TEST', issueNumber:42}), [{id:'result'}])
+          JS
